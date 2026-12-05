@@ -520,6 +520,26 @@ def test_rasterize_target_unit_to_pixels_uses_world_extent(monkeypatch):
     )
 
 
+def test_rasterization_logs_changed_value_range(caplog, monkeypatch):
+    import logging
+
+    from xarray import DataArray
+
+    from spatialdata_plot.pl import utils as plut
+
+    image = DataArray(np.zeros((120, 120)))
+    rasterized = DataArray(np.zeros((10, 10)))
+    monkeypatch.setattr(plut, "_rasterize_to_bbox", lambda *args: rasterized)
+    extent = {"x": (0, 120), "y": (0, 120)}
+
+    with caplog.at_level(logging.INFO, logger=plut.logger.name):
+        assert plut._rasterize_if_necessary(image, 10, 15, 15, "global", extent) is image
+        assert not caplog.records
+        assert plut._rasterize_if_necessary(image, 10, 1, 1, "global", extent) is rasterized
+
+    assert "value range" in caplog.text
+
+
 def _add_shapes_table(sdata: SpatialData, element: str = "blobs_polygons", name: str = "shapes_table") -> SpatialData:
     """Add a table annotating a shapes element so it can be measured."""
     gdf = sdata[element]

@@ -939,7 +939,7 @@ def _rasterize_if_necessary(
     else:
         return image
 
-    logger.info("Rasterizing image for faster rendering.")
+    logger.info("Rasterizing image for faster rendering. Rasterization may change the image's value range.")
     image = _rasterize_to_bbox(image, bbox, coordinate_system, target_x_dims, target_y_dims)
     if hasattr(image.data, "compute"):
         # rasterize is lazy; downstream reads the result once per channel (NaN check, compositing,
