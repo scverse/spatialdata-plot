@@ -1,3 +1,5 @@
+from functools import partial
+
 import geopandas as gpd
 import matplotlib
 import matplotlib.pyplot as plt
@@ -7,6 +9,7 @@ import pytest
 import scanpy as sc
 import xarray as xr
 from anndata import AnnData
+from matplotlib.colors import to_hex
 from shapely.geometry import Point, Polygon
 from spatialdata import SpatialData, get_centroids
 from spatialdata.models import Labels2DModel, PointsModel, ShapesModel, TableModel
@@ -1482,3 +1485,61 @@ def test_datashader_window_image_none_when_fully_outside():
 
     img = _bright_block_image()
     assert _datashader_window_image(img, BBox(500, 500, 600, 600), "g", 60, 60, "max") is None
+
+
+# Regression tests for #799: boolean columns are categorical, not continuous.
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [
+        (pd.Series([True, False, True]), ["True", "False", "True"]),
+        (pd.Series([True, True]), ["True", "True"]),
+        (pd.Series([True, None, False], dtype="boolean"), ["True", np.nan, "False"]),
+        (pd.Series([True, np.nan, False], dtype=object), ["True", np.nan, "False"]),
+    ],
+    ids=["bool", "single-level", "nullable", "object-with-nan"],
+)
+def test_infer_color_data_kind_bool_is_categorical(values: pd.Series, expected: list):
+    from spatialdata_plot.pl._color import _infer_color_data_kind
+
+    kind, processed = _infer_color_data_kind(values, "flag", "element", None)
+
+    assert kind == "categorical"
+    pd.testing.assert_extension_array_equal(processed, pd.Categorical(expected, categories=["False", "True"]))
+
+
+@pytest.mark.parametrize("values", [[0, 1, 0], [0.0, 1.0, np.nan]])
+def test_infer_color_data_kind_zero_one_stays_numeric(values: list):
+    from spatialdata_plot.pl._color import _infer_color_data_kind
+
+    assert _infer_color_data_kind(pd.Series(values), "flag", "element", None)[0] == "numeric"
+    assert _infer_color_data_kind(pd.Series(values, dtype=object), "flag", "element", None)[0] == "numeric"
+
+
+@pytest.mark.parametrize(
+    ("element", "method"),
+    [
+        ("blobs_circles", "matplotlib"),
+        ("blobs_circles", "datashader"),
+        ("blobs_points", "matplotlib"),
+        ("blobs_points", "datashader"),
+        ("blobs_labels", None),
+    ],
+)
+def test_bool_column_respects_palette_and_groups(sdata_blobs: SpatialData, element: str, method: str | None):
+    if element == "blobs_circles":
+        sdata_blobs[element]["flag"] = [i % 2 == 0 for i in range(len(sdata_blobs[element]))]
+        render = partial(sdata_blobs.pl.render_shapes, method=method)
+    elif element == "blobs_points":
+        sdata_blobs[element]["flag"] = sdata_blobs[element]["instance_id"] % 2 == 0
+        render = partial(sdata_blobs.pl.render_points, method=method)
+    else:
+        sdata_blobs["table"].obs["flag"] = [i % 2 == 0 for i in range(sdata_blobs["table"].n_obs)]
+        render = partial(sdata_blobs.pl.render_labels, table_name="table")
+
+    _, ax = plt.subplots()
+    render(element, color="flag", palette=["red", "blue"], groups=["False", "True"]).pl.show(ax=ax)
+
+    legend = ax.get_legend()
+    assert [t.get_text() for t in legend.get_texts()] == ["False", "True"]
+    assert [to_hex(h.get_facecolor()[0]) for h in legend.legend_handles] == ["#ff0000", "#0000ff"]
+    plt.close("all")

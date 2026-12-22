@@ -26,7 +26,7 @@ from matplotlib.colors import (
     to_rgba,
 )
 from numpy.random import default_rng
-from pandas.api.types import CategoricalDtype, is_bool_dtype, is_numeric_dtype, is_string_dtype
+from pandas.api.types import CategoricalDtype, infer_dtype, is_bool_dtype, is_numeric_dtype, is_string_dtype
 from pandas.core.arrays.categorical import Categorical
 from skimage.color import label2rgb
 from skimage.morphology import erosion, footprint_rectangle
@@ -421,8 +421,12 @@ def _infer_color_data_kind(
     if isinstance(series.dtype, pd.CategoricalDtype):
         return "categorical", pd.Categorical(series)
 
-    if is_bool_dtype(series.dtype):
-        return "numeric", series.astype(float)
+    # `infer_dtype` also catches bools stored as object, e.g. after a join leaves unannotated rows as NaN.
+    if is_bool_dtype(series.dtype) or (series.dtype == object and infer_dtype(series, skipna=True) == "boolean"):
+        # String labels because `groups` and dict palettes are keyed by strings; both levels are always
+        # present so that colors do not depend on which values happen to occur.
+        labels = series.astype(object).map({False: "False", True: "True"})
+        return "categorical", pd.Categorical(labels, categories=["False", "True"])
 
     if is_numeric_dtype(series.dtype):
         return "numeric", pd.to_numeric(series, errors="coerce")
