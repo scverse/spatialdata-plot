@@ -892,18 +892,23 @@ def test_render_labels_raises_on_3d(scale_factors):
         plt.close(fig)
 
 
-def test_labels_outline_color_groups_filter_aligns(sdata_blobs: SpatialData):
-    """When `groups` filters the fill labels, the outline vector must be masked alongside it."""
+@pytest.mark.parametrize(("group", "expected"), [("c1", "#ff0000"), ("c2", "#0000ff")])
+def test_labels_outline_color_groups_filter_aligns(sdata_blobs: SpatialData, group, expected):
+    """Filtering fill labels must preserve the outline color of the remaining group."""
     sdata_blobs = _annotate_labels_with_outline_columns(sdata_blobs)
+    sdata_blobs["table"].uns["stage_colors"] = ["#ff0000", "#0000ff"]
     fig, ax = plt.subplots()
     sdata_blobs.pl.render_labels(
         "blobs_labels",
         color="cluster",
-        groups=["c1"],
+        groups=[group],
         outline_alpha=1.0,
         outline_color="stage",
     ).pl.show(ax=ax)
+    outline = np.asarray(ax.images[-1].get_array())
     plt.close(fig)
+    visible = outline[outline[..., 3] > 0, :3]
+    assert {to_hex(p) for p in np.unique(visible, axis=0)} == {expected}
 
 
 def test_render_labels_respects_dict_palette(sdata_blobs: SpatialData):
