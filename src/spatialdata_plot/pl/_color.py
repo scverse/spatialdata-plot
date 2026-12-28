@@ -985,9 +985,9 @@ def _map_color_seg(
         if outline_color_source_vector is not None:
             cat = pd.Categorical(outline_color_source_vector)
             outline_val_im: ArrayLike = map_array(seg, cell_id, cat.codes + 1)
-            # First per-cell hex for each category (shared one-pass helper); na_color for absent categories.
+            # label2rgb assigns colors in order of the codes present, skipping gaps left by filtering.
             first = _first_color_per_category(cat, outline_color_vector)
-            cat_colors = [first.get(c, na_color.get_hex_with_alpha()) for c in cat.categories]
+            cat_colors = [first[c] for c in cat.categories if c in first]
             outline_cols = colors.to_rgba_array(cat_colors)
         else:
             # Continuous: numeric values normalized via cmap
